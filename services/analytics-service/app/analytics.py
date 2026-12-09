@@ -1,6 +1,6 @@
 """Чисті функції бізнес-логіки аналітики (без мережі та кешу — легко тестуються)."""
 
-import math
+import math, os
 from typing import Any
 
 

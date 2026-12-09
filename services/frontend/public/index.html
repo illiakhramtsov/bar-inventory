@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bar Inventory — облік залишків бару</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <h1>Bar Inventory</h1>
+    <p>Облік залишків алкоголю за вагою пляшок</p>
+  </header>
+
+  <main>
+    <section class="cards" id="summary">
+      <div class="card"><span class="label">Позицій</span><span class="value" id="s-total">—</span></div>
+      <div class="card"><span class="label">Нижче мінімуму</span><span class="value warn" id="s-below">—</span></div>
+      <div class="card"><span class="label">Загальний залишок, мл</span><span class="value" id="s-remaining">—</span></div>
+      <div class="card"><span class="label">Середня заповненість</span><span class="value" id="s-fill">—</span></div>
+    </section>
+
+    <section>
+      <h2>Позиції</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>#</th><th>Назва</th><th>Категорія</th><th>Об'єм, мл</th><th>Мін. запас, мл</th>
+            <th>Залишок, мл</th><th>Заповненість</th><th>Зважити (г)</th><th></th>
+          </tr>
+        </thead>
+        <tbody id="items-body"></tbody>
+      </table>
+    </section>
+
+    <section class="two-columns">
+      <div>
+        <h2>Нова позиція</h2>
+        <form id="item-form">
+          <label>Назва <input name="name" required maxlength="120"></label>
+          <label>Категорія <input name="category" value="other" required maxlength="60"></label>
+          <label>Об'єм, мл <input name="volume_ml" type="number" min="1" step="any" required></label>
+          <label>Вага повної, г <input name="full_weight_g" type="number" min="1" step="any" required></label>
+          <label>Вага порожньої, г <input name="empty_weight_g" type="number" min="1" step="any" required></label>
+          <label>Мін. запас, мл <input name="min_stock_ml" type="number" min="0" step="any" value="0" required></label>
+          <button type="submit">Додати</button>
+        </form>
+      </div>
+      <div>
+        <h2>Дефіцит <small id="cache-flag"></small></h2>
+        <button id="refresh-analytics" type="button">Оновити аналітику</button>
+        <table>
+          <thead>
+            <tr><th>Назва</th><th>Залишок, мл</th><th>Мін., мл</th><th>Дефіцит, мл</th><th>Замовити, пл.</th></tr>
+          </thead>
+          <tbody id="shortages-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <p id="message" role="status"></p>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

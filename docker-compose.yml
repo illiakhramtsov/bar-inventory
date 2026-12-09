@@ -1,0 +1,99 @@
+name: bar-inventory
+
+services:
+  # ---------- PostgreSQL: основна БД inventory-service ----------
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-bar_inventory}
+      POSTGRES_USER: ${POSTGRES_USER:-bar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bar}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - backend
+
+  # ---------- Redis: кеш analytics-service ----------
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - backend
+
+  # ---------- inventory-service: CRUD позицій та зважувань ----------
+  inventory:
+    build:
+      context: ./services/inventory-service
+      target: runtime
+    image: bar-inventory/inventory-service:latest
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-bar}:${POSTGRES_PASSWORD:-bar}@db:5432/${POSTGRES_DB:-bar_inventory}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${INVENTORY_PORT:-8000}:8000"
+    networks:
+      - backend
+      - frontend
+
+  # ---------- analytics-service: звіт про дефіцит + кеш у Redis ----------
+  analytics:
+    build:
+      context: ./services/analytics-service
+      target: runtime
+    image: bar-inventory/analytics-service:latest
+    restart: unless-stopped
+    environment:
+      INVENTORY_URL: http://inventory:8000
+      REDIS_URL: redis://redis:6379/0
+      CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-30}
+    depends_on:
+      redis:
+        condition: service_healthy
+      inventory:
+        condition: service_healthy
+    ports:
+      - "${ANALYTICS_PORT:-8001}:8001"
+    networks:
+      - backend
+      - frontend
+
+  # ---------- frontend: nginx зі статикою та reverse proxy ----------
+  frontend:
+    build:
+      context: ./services/frontend
+    image: bar-inventory/frontend:latest
+    restart: unless-stopped
+    depends_on:
+      inventory:
+        condition: service_healthy
+      analytics:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    networks:
+      - frontend
+
+volumes:
+  pg_data:
+
+networks:
+  backend:
+  frontend:

@@ -1,4 +1,4 @@
-"use strict";
+import { apiErrorDetail, escapeHtml, fillBarWidth, formatNumber, isBelowMin, parseItemForm } from "./utils.js";
 
 const message = document.getElementById("message");
 
@@ -13,28 +13,15 @@ async function request(url, options = {}) {
     ...options,
   });
   if (!response.ok) {
-    let detail = response.statusText;
+    let body = null;
     try {
-      const body = await response.json();
-      detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
-    } catch (_) {
+      body = await response.json();
+    } catch {
       /* тіло відповіді не JSON */
     }
-    throw new Error(`${response.status}: ${detail}`);
+    throw new Error(apiErrorDetail(response.status, body, response.statusText));
   }
   return response.status === 204 ? null : response.json();
-}
-
-function escapeHtml(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
-function formatNumber(value) {
-  return value === null || value === undefined ? "—" : Number(value).toLocaleString("uk-UA");
 }
 
 function renderItems(items) {
@@ -45,8 +32,8 @@ function renderItems(items) {
   }
   body.innerHTML = items
     .map((item) => {
-      const low = item.remaining_ml !== null && item.remaining_ml < item.min_stock_ml;
-      const fill = item.fill_percent ?? 0;
+      const low = isBelowMin(item);
+      const fill = fillBarWidth(item.fill_percent);
       const fillCell = item.fill_percent === null
         ? "не зважено"
         : `<span class="bar"><span style="width:${fill}%"></span></span>${fill}%`;
@@ -125,12 +112,13 @@ async function reloadAll({ clearCache = false } = {}) {
 document.getElementById("item-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.target;
-  const data = Object.fromEntries(new FormData(form).entries());
-  for (const key of ["volume_ml", "full_weight_g", "empty_weight_g", "min_stock_ml"]) {
-    data[key] = Number(data[key]);
+  const { payload, errors } = parseItemForm(Object.fromEntries(new FormData(form).entries()));
+  if (errors.length > 0) {
+    showMessage(errors.join(". "), true);
+    return;
   }
   try {
-    const created = await request("/api/items", { method: "POST", body: JSON.stringify(data) });
+    const created = await request("/api/items", { method: "POST", body: JSON.stringify(payload) });
     showMessage(`Додано позицію «${created.name}»`);
     form.reset();
     await reloadAll({ clearCache: true });

@@ -1,0 +1,76 @@
+# Запуск проєкту з образів, опублікованих CI у GitHub Container Registry (без локального збирання).
+#
+#   export GHCR_OWNER=<ваш-github-логін-малими-літерами>
+#   export IMAGE_TAG=latest            # або sha-<7 символів коміту>, run-<номер запуску>
+#   docker compose -f docker-compose.registry.yml pull
+#   docker compose -f docker-compose.registry.yml up -d
+#
+# Якщо пакети в ghcr.io приватні, спершу: echo <PAT з read:packages> | docker login ghcr.io -u <логін> --password-stdin
+name: bar-inventory-registry
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-bar_inventory}
+      POSTGRES_USER: ${POSTGRES_USER:-bar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bar}
+    volumes:
+      - pg_data_registry:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [backend]
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [backend]
+
+  inventory:
+    image: ghcr.io/${GHCR_OWNER:?set GHCR_OWNER}/bar-inventory-inventory-service:${IMAGE_TAG:-latest}
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-bar}:${POSTGRES_PASSWORD:-bar}@db:5432/${POSTGRES_DB:-bar_inventory}
+      SEED_DEMO_DATA: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+    ports: ["8000:8000"]
+    networks: [backend, frontend]
+
+  analytics:
+    image: ghcr.io/${GHCR_OWNER:?set GHCR_OWNER}/bar-inventory-analytics-service:${IMAGE_TAG:-latest}
+    environment:
+      INVENTORY_URL: http://inventory:8000
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_healthy
+      inventory:
+        condition: service_healthy
+    ports: ["8001:8001"]
+    networks: [backend, frontend]
+
+  frontend:
+    image: ghcr.io/${GHCR_OWNER:?set GHCR_OWNER}/bar-inventory-frontend:${IMAGE_TAG:-latest}
+    depends_on:
+      inventory:
+        condition: service_healthy
+      analytics:
+        condition: service_healthy
+    ports: ["8080:80"]
+    networks: [frontend]
+
+volumes:
+  pg_data_registry:
+
+networks:
+  backend:
+  frontend:

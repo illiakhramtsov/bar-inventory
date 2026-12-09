@@ -1,5 +1,7 @@
 # Bar Inventory — облік залишків бару за вагою пляшок
 
+[![CI](https://github.com/<username>/bar-inventory/actions/workflows/ci.yml/badge.svg)](https://github.com/<username>/bar-inventory/actions/workflows/ci.yml)
+
 Навчальний мікросервісний веб-застосунок для лабораторних робіт з дисципліни **«Технології DevOps»**.
 Бармен зважує пляшки, система переводить вагу в залишок напою (мл), а окремий сервіс аналітики
 показує, яких позицій бракує і скільки пляшок замовити.
@@ -28,8 +30,17 @@ flowchart LR
 
 ```
 bar-inventory/
-├── docker-compose.yml          # підіймає весь проєкт (5 контейнерів)
+├── .github/
+│   ├── workflows/ci.yml        # CI-пайплайн GitHub Actions (лаб. №2)
+│   └── pull_request_template.md
+├── docker-compose.yml          # підіймає весь проєкт (5 контейнерів, локальне збирання)
+├── docker-compose.registry.yml # той самий стек з образів ghcr.io
 ├── .env.example                # змінні оточення (порти, креденшели БД, TTL кешу)
+├── ruff.toml                   # конфігурація лінтера Ruff для Python-сервісів
+├── scripts/
+│   ├── ci-local.sh             # локальний прогін усіх перевірок CI
+│   ├── setup-branch-protection.sh  # Branch Protection Rules для main через gh CLI
+│   └── demo-broken-pr.sh       # демонстрація заблокованого PR
 ├── services/
 │   ├── inventory-service/      # мікросервіс №1 + PostgreSQL
 │   │   ├── app/                # main.py, models.py, schemas.py, crud.py, calculations.py ...
@@ -42,11 +53,16 @@ bar-inventory/
 │   │   ├── Dockerfile
 │   │   └── requirements*.txt
 │   └── frontend/               # nginx + статичний SPA
-│       ├── public/             # index.html, app.js, styles.css
+│       ├── public/             # index.html, styles.css, js/app.js, js/utils.js
+│       ├── tests/              # юніт-тести (node:test)
+│       ├── build.mjs           # збирання (esbuild: bundling + мініфікація → dist/)
+│       ├── eslint.config.js
+│       ├── package.json / package-lock.json
 │       ├── nginx.conf
-│       └── Dockerfile
+│       └── Dockerfile          # multi-stage: node (build) → nginx (runtime)
 └── docs/
-    ├── report.md               # звіт до лабораторної роботи №1
+    ├── report.md / report.docx       # звіт до лабораторної роботи №1
+    ├── report-lab2.md / report-lab2.docx  # звіт до лабораторної роботи №2
     └── screenshots/
 ```
 
@@ -89,23 +105,81 @@ docker build --target test -t inventory-tests services/inventory-service
 docker build --target test -t analytics-tests services/analytics-service
 ```
 
-**Локально** (Python 3.12+):
+**Локально — усі перевірки CI одним скриптом** (Python 3.12+, Node.js 22+):
 
 ```bash
-cd services/inventory-service
+./scripts/ci-local.sh
+```
+
+**Локально — окремо по сервісах:**
+
+```bash
+cd services/inventory-service            # або analytics-service
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
-pytest
+ruff check . && ruff format --check .    # лінт
+pytest --cov=app                         # тести + покриття
 
-cd ../analytics-service
-pip install -r requirements-dev.txt
-pytest
+cd services/frontend
+npm ci
+npm run lint && npm run build && npm test
 ```
 
 | Сервіс | Юніт-тести | Інтеграційні тести | Разом |
 |---|---|---|---|
 | inventory-service | 9 (`test_calculations.py`) | 14 (`test_api.py`: FastAPI + SQLAlchemy + SQLite in-memory) | 23 |
 | analytics-service | 7 (`test_analytics.py`) | 7 (`test_api.py`: FastAPI + fakeredis + mock inventory через `httpx.MockTransport`) | 14 |
+| frontend | 13 (`tests/utils.test.js`, `node:test`) | — | 13 |
+
+## CI/CD (GitHub Actions)
+
+Пайплайн `.github/workflows/ci.yml` запускається на кожен **push** у `main`/`develop` і на кожен **Pull Request** у ці гілки.
+Статус кожного job-а видно прямо в PR.
+
+```mermaid
+flowchart LR
+    subgraph parallel["паралельно, fail-fast: false"]
+      P1["Python · inventory-service<br/>Ruff → build → pytest"]
+      P2["Python · analytics-service<br/>Ruff → build → pytest"]
+      F["Frontend<br/>ESLint → esbuild → node:test"]
+    end
+    P1 & P2 & F --> I["Image · service ×3<br/>hadolint → docker build → Grype scan<br/>→ push у ghcr.io (лише push)"]
+    I --> G["CI passed"]
+```
+
+| Job | Кроки | Кеш |
+|---|---|---|
+| `Python · <service>` (matrix ×2) | Install → **Lint** (`ruff check`, `ruff format --check`) → **Build** (`compileall`, імпорт застосунку) → **Test** (`pytest` + coverage, JUnit-звіт) | pip (`setup-python`, ключ — `requirements*.txt`) |
+| `Frontend` | `npm ci` → **Lint** (ESLint) → **Build** (esbuild → `dist/`, артефакт) → **Test** (`node --test`) | npm (`setup-node`, ключ — `package-lock.json`) |
+| `Image · <service>` (matrix ×3, `needs: [python, frontend]`) | hadolint → `docker build` (`load`, без push) → smoke-перевірка → **Grype** (блокує при HIGH/CRITICAL з доступним виправленням) → login + **push** у `ghcr.io` (лише для `push`) | шари Docker (`type=gha`) |
+| `CI passed` | Агрегований статус усіх jobs | — |
+
+**Теги образів** (`ghcr.io/<owner>/bar-inventory-<service>`):
+
+| Тег | Коли | Приклад |
+|---|---|---|
+| `sha-<коміт>` | кожен push (унікальний) | `sha-3f2a9c1` |
+| `run-<номер запуску>` | кожен push (унікальний) | `run-17` |
+| `<гілка>` | кожен push | `main`, `develop` |
+| `latest` | лише push у `main` | `latest` |
+
+Автентифікація в реєстрі — через вбудований секрет `GITHUB_TOKEN` (права `packages: write` видаються лише job-у образів), облікові дані в репозиторії не зберігаються.
+
+**Запуск опублікованих образів:**
+
+```bash
+docker pull ghcr.io/<owner>/bar-inventory-inventory-service:latest
+export GHCR_OWNER=<owner> IMAGE_TAG=latest
+docker compose -f docker-compose.registry.yml up -d
+```
+
+**Захист гілки `main`** (потрібен gh CLI з правами admin; запускати після першого прогону CI):
+
+```bash
+./scripts/setup-branch-protection.sh            # PR обов'язковий, усі 7 перевірок — required
+./scripts/demo-broken-pr.sh tests               # PR зі зламаними тестами → злиття заблоковане
+./scripts/demo-broken-pr.sh lint                # PR з порушенням лінтера → злиття заблоковане
+```
 
 ## Запуск без Docker (для розробки)
 

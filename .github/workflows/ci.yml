@@ -1,0 +1,284 @@
+# CI-пайплайн Bar Inventory (лабораторна робота №2 «Continuous Integration»)
+#
+#  ┌──────────────────────────────┐   ┌─────────────┐
+#  │ Python · inventory-service   │   │  Frontend   │      ← паралельно, незалежно
+#  │ Python · analytics-service   │   │ lint→build→ │        (fail-fast: false)
+#  │   lint → build → test        │   │    test     │
+#  └──────────────┬───────────────┘   └──────┬──────┘
+#                 └────────────┬─────────────┘
+#                              ▼  needs
+#  ┌─────────────────────────────────────────────────────────┐
+#  │ Image · <service>: hadolint → build → scan (Grype)      │
+#  │                    → push у ghcr.io (лише для push)     │
+#  └──────────────────────────┬──────────────────────────────┘
+#                             ▼
+#                        CI passed  (агрегований статус для branch protection)
+
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+# Новий push у ту саму гілку/PR скасовує попередній незавершений запуск
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Мінімальні права за замовчуванням; ширші права видаються лише job-у публікації
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "22"
+  IMAGE_PREFIX: bar-inventory
+
+jobs:
+  # ───────────────────────── Python-сервіси (matrix) ─────────────────────────
+  python:
+    name: Python · ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false # падіння одного сервісу не скасовує інший
+      matrix:
+        service: [inventory-service, analytics-service]
+    defaults:
+      run:
+        working-directory: services/${{ matrix.service }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }} (with pip cache)
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            services/${{ matrix.service }}/requirements.txt
+            services/${{ matrix.service }}/requirements-dev.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Lint (Ruff)
+        run: |
+          ruff check . --output-format=github
+          ruff format --check --diff .
+
+      - name: Build
+        run: |
+          python -m compileall -q app
+          python -c "import app.main; print('import OK:', app.main.app.title)"
+
+      - name: Test (pytest)
+        run: >-
+          python -m pytest
+          --junitxml=test-results.xml
+          --cov=app --cov-report=term-missing --cov-report=xml:coverage.xml
+
+      - name: Test summary
+        if: always()
+        run: |
+          python - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import os, xml.etree.ElementTree as ET
+          service = os.environ["SERVICE"]
+          print(f"### 🐍 {service}")
+          if not os.path.exists("test-results.xml"):
+              print("Тести не запускались (помилка на попередньому кроці).")
+              raise SystemExit
+          suite = ET.parse("test-results.xml").getroot()
+          suite = suite if suite.tag == "testsuite" else suite[0]
+          total, fail, err, skip = (int(suite.get(k, 0)) for k in ("tests", "failures", "errors", "skipped"))
+          print("| Тестів | Пройшло | Впало | Помилок | Пропущено |\n|---|---|---|---|---|")
+          print(f"| {total} | {total - fail - err - skip} | {fail} | {err} | {skip} |")
+          if os.path.exists("coverage.xml"):
+              rate = float(ET.parse("coverage.xml").getroot().get("line-rate", 0)) * 100
+              print(f"\nПокриття рядків коду: **{rate:.1f}%**")
+          EOF
+        env:
+          SERVICE: ${{ matrix.service }}
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports-${{ matrix.service }}
+          path: |
+            services/${{ matrix.service }}/test-results.xml
+            services/${{ matrix.service }}/coverage.xml
+          if-no-files-found: ignore
+
+  # ───────────────────────────────── Frontend ─────────────────────────────────
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js ${{ env.NODE_VERSION }} (with npm cache)
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: services/frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Lint (ESLint)
+        # stylish-формат розпізнається problem matcher-ом setup-node → анотації у PR
+        run: npx eslint . --format stylish
+
+      - name: Build (esbuild bundle)
+        run: npm run build
+
+      - name: Test (node:test)
+        run: npm test
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: frontend-dist
+          path: services/frontend/dist
+          retention-days: 7
+
+  # ──────────── Контейнерні образи: збирання, сканування, публікація ────────────
+  image:
+    name: Image · ${{ matrix.service }}
+    needs: [python, frontend] # лише після успішних build+test усіх сервісів
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # публікація в GitHub Container Registry
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [inventory-service, analytics-service, frontend]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Lint Dockerfile (hadolint)
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: services/${{ matrix.service }}/Dockerfile
+          failure-threshold: warning
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Image metadata (tags & labels)
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/${{ env.IMAGE_PREFIX }}-${{ matrix.service }}
+          tags: |
+            type=sha,prefix=sha-
+            type=raw,value=run-${{ github.run_number }}
+            type=ref,event=branch
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build image (local, no push)
+        uses: docker/build-push-action@v7
+        with:
+          context: services/${{ matrix.service }}
+          target: runtime
+          load: true
+          push: false
+          tags: ${{ env.IMAGE_PREFIX }}/${{ matrix.service }}:ci
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,scope=${{ matrix.service }},mode=max
+
+      - name: Smoke test image
+        run: |
+          docker image inspect "${IMAGE_PREFIX}/${SERVICE}:ci" --format 'size={{.Size}} user={{.Config.User}}'
+          docker image inspect "${IMAGE_PREFIX}/${SERVICE}:ci" --format '{{json .Config.Healthcheck}}'
+        env:
+          SERVICE: ${{ matrix.service }}
+
+      - name: Scan image for vulnerabilities (Grype, blocking)
+        id: scan
+        uses: anchore/scan-action@v7
+        with:
+          image: ${{ env.IMAGE_PREFIX }}/${{ matrix.service }}:ci
+          fail-build: true
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table
+          cache-db: true
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image to ghcr.io
+        if: github.event_name == 'push'
+        uses: docker/build-push-action@v7
+        with:
+          context: services/${{ matrix.service }}
+          target: runtime
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+
+      - name: Image summary
+        if: always()
+        run: |
+          {
+            echo "### 🐳 ${SERVICE}"
+            echo "- Збирання: \`${IMAGE_PREFIX}/${SERVICE}:ci\`"
+            echo "- Сканування Grype (HIGH+, лише з виправленнями): **${SCAN_OUTCOME}**"
+            if [ "${EVENT}" = "push" ]; then
+              echo "- Опубліковані теги:"
+              while IFS= read -r tag; do
+                [ -n "${tag}" ] && printf '  - %s\n' "${tag}"
+              done <<< "${TAGS}"
+            else
+              echo "- Публікація пропущена (подія: ${EVENT})"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          SERVICE: ${{ matrix.service }}
+          SCAN_OUTCOME: ${{ steps.scan.outcome }}
+          EVENT: ${{ github.event_name }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+
+  # ──────────── Агрегований статус (одна required check для main) ────────────
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [python, frontend, image]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check results of all jobs
+        run: |
+          echo "python=${PYTHON}  frontend=${FRONTEND}  image=${IMAGE}"
+          for result in "${PYTHON}" "${FRONTEND}" "${IMAGE}"; do
+            if [ "${result}" != "success" ]; then
+              echo "::error::Один або кілька jobs завершились зі статусом '${result}'"
+              exit 1
+            fi
+          done
+          echo "Усі перевірки пройдено ✅"
+        env:
+          PYTHON: ${{ needs.python.result }}
+          FRONTEND: ${{ needs.frontend.result }}
+          IMAGE: ${{ needs.image.result }}

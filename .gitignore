@@ -16,3 +16,13 @@ venv/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Node.js / frontend build
+node_modules/
+dist/
+
+# Test & coverage reports
+test-results.xml
+coverage.xml
+.coverage
+htmlcov/

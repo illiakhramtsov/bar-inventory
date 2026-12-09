@@ -65,7 +65,7 @@ services:
         condition: service_healthy
       analytics:
         condition: service_healthy
-    ports: ["8080:80"]
+    ports: ["8081:80"]
     networks: [frontend]
 
 volumes:

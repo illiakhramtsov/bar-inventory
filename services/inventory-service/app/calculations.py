@@ -12,7 +12,7 @@ def remaining_volume_ml(weight_g: float, full_weight_g: float, empty_weight_g: f
         raise ValueError("full_weight_g must be greater than empty_weight_g")
     if volume_ml <= 0:
         raise ValueError("volume_ml must be positive")
-    liquid_share = (weight_g - empty_weight_g) / (full_weight_g - empty_weight_g)
+    liquid_share = (weight_g - full_weight_g) / (full_weight_g - empty_weight_g)
     liquid_share = max(0.0, min(1.0, liquid_share))
     return round(liquid_share * volume_ml, 1)
 

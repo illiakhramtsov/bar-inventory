@@ -1,6 +1,6 @@
 # Bar Inventory — облік залишків бару за вагою пляшок
 
-[![CI](https://github.com/<username>/bar-inventory/actions/workflows/ci.yml/badge.svg)](https://github.com/<username>/bar-inventory/actions/workflows/ci.yml)
+[![CI](https://github.com/illiakhramtsov/bar-inventory/actions/workflows/ci.yml/badge.svg)](https://github.com/illiakhramtsov/bar-inventory/actions/workflows/ci.yml)
 
 Навчальний мікросервісний веб-застосунок для лабораторних робіт з дисципліни **«Технології DevOps»**.
 Бармен зважує пляшки, система переводить вагу в залишок напою (мл), а окремий сервіс аналітики
@@ -241,6 +241,6 @@ INVENTORY_URL=http://localhost:8000 REDIS_URL=redis://localhost:6379/0 \
 git init -b main          # якщо репозиторій ще не ініціалізований
 git add .
 git commit -m "Lab 1: Dockerfiles and docker-compose for bar-inventory"
-git remote add origin https://github.com/<username>/bar-inventory.git
+git remote add origin https://github.com/illiakhramtsov/bar-inventory.git
 git push -u origin main
 ```

@@ -1,0 +1,37 @@
+# Спільна конфігурація Ruff (лінтер + форматер) для всіх Python-сервісів.
+# Ruff шукає ruff.toml вгору по дереву каталогів, тому файл діє для services/*.
+target-version = "py312"
+line-length = 120
+
+[lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort (порядок імпортів)
+    "B",    # flake8-bugbear (типові помилки)
+    "UP",   # pyupgrade (сучасний синтаксис)
+    "N",    # pep8-naming
+    "SIM",  # flake8-simplify
+    "C4",   # flake8-comprehensions
+    "PL",   # pylint
+    "RUF",  # ruff-specific
+]
+ignore = [
+    "PLR2004",  # magic numbers у тестах і формулах допустимі
+    "PLR0913",  # фабрика create_app приймає кілька залежностей
+    "RUF001",   # кирилиця в рядках — це не помилка
+    "RUF002",
+    "RUF003",
+]
+
+[lint.per-file-ignores]
+# FastAPI: Depends(...) у значеннях за замовчуванням — штатний патерн
+"**/app/main.py" = ["B008"]
+"**/tests/**" = ["PLC0415"]
+
+[lint.isort]
+known-first-party = ["app", "tests"]
+
+[format]
+quote-style = "double"

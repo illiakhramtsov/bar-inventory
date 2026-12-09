@@ -1,4 +1,5 @@
 """Юніт-тести функцій розрахунку залишку."""
+
 import pytest
 
 from app.calculations import fill_percent, remaining_volume_ml

@@ -13,6 +13,7 @@ def client():
     with TestClient(app) as test_client:
         yield test_client
     app.state.database.drop_all()
+    app.state.database.engine.dispose()
 
 
 @pytest.fixture()

@@ -34,12 +34,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def get_db(request: Request):
         yield from request.app.state.database.session()
 
-    @app.exception_handler(crud.ItemNotFound)
-    async def item_not_found_handler(_: Request, exc: crud.ItemNotFound):
+    @app.exception_handler(crud.ItemNotFoundError)
+    async def item_not_found_handler(_: Request, exc: crud.ItemNotFoundError):
         return JSONResponse(status_code=404, content={"detail": f"Item {exc.args[0]} not found"})
 
-    @app.exception_handler(crud.DuplicateItemName)
-    async def duplicate_handler(_: Request, exc: crud.DuplicateItemName):
+    @app.exception_handler(crud.DuplicateItemNameError)
+    async def duplicate_handler(_: Request, exc: crud.DuplicateItemNameError):
         return JSONResponse(status_code=409, content={"detail": f"Item '{exc.args[0]}' already exists"})
 
     @app.get("/health", response_model=schemas.HealthRead)

@@ -1,13 +1,14 @@
 import logging
+from collections.abc import Callable
 from contextlib import asynccontextmanager
-from typing import Any, Callable
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from redis import Redis
 
 from app import analytics
-from app.clients import Cache, InventoryClient, InventoryUnavailable
+from app.clients import Cache, InventoryClient, InventoryUnavailableError
 from app.config import Settings, get_settings
 
 logger = logging.getLogger("analytics-service")
@@ -31,8 +32,8 @@ def create_app(
 
     app = FastAPI(title="Bar Inventory — analytics-service", version="1.0.0", lifespan=lifespan)
 
-    @app.exception_handler(InventoryUnavailable)
-    async def inventory_unavailable_handler(_: Request, exc: InventoryUnavailable):
+    @app.exception_handler(InventoryUnavailableError)
+    async def inventory_unavailable_handler(_: Request, exc: InventoryUnavailableError):
         logger.error("Inventory service unavailable: %s", exc)
         return JSONResponse(status_code=502, content={"detail": "inventory-service unavailable"})
 

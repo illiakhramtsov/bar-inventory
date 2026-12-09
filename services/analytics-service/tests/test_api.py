@@ -1,4 +1,5 @@
 """Інтеграційні тести API analytics-service (FastAPI + fakeredis + mock inventory-service)."""
+
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from tests.conftest import FakeInventory, make_client

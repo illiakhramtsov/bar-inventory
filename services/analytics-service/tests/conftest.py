@@ -8,14 +8,42 @@ from app.config import Settings
 from app.main import create_app
 
 SAMPLE_ITEMS = [
-    {"id": 1, "name": "Jameson 0.7", "category": "whiskey", "volume_ml": 700,
-     "min_stock_ml": 300, "remaining_ml": 254.5, "fill_percent": 36.4},
-    {"id": 2, "name": "Bacardi 1.0", "category": "rum", "volume_ml": 1000,
-     "min_stock_ml": 400, "remaining_ml": 884.2, "fill_percent": 88.4},
-    {"id": 3, "name": "Finlandia 0.5", "category": "vodka", "volume_ml": 500,
-     "min_stock_ml": 250, "remaining_ml": 74.5, "fill_percent": 14.9},
-    {"id": 4, "name": "New syrup", "category": "syrup", "volume_ml": 1000,
-     "min_stock_ml": 200, "remaining_ml": None, "fill_percent": None},
+    {
+        "id": 1,
+        "name": "Jameson 0.7",
+        "category": "whiskey",
+        "volume_ml": 700,
+        "min_stock_ml": 300,
+        "remaining_ml": 254.5,
+        "fill_percent": 36.4,
+    },
+    {
+        "id": 2,
+        "name": "Bacardi 1.0",
+        "category": "rum",
+        "volume_ml": 1000,
+        "min_stock_ml": 400,
+        "remaining_ml": 884.2,
+        "fill_percent": 88.4,
+    },
+    {
+        "id": 3,
+        "name": "Finlandia 0.5",
+        "category": "vodka",
+        "volume_ml": 500,
+        "min_stock_ml": 250,
+        "remaining_ml": 74.5,
+        "fill_percent": 14.9,
+    },
+    {
+        "id": 4,
+        "name": "New syrup",
+        "category": "syrup",
+        "volume_ml": 1000,
+        "min_stock_ml": 200,
+        "remaining_ml": None,
+        "fill_percent": None,
+    },
 ]
 
 

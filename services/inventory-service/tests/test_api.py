@@ -1,4 +1,5 @@
 """Інтеграційні тести REST API inventory-service (FastAPI + SQLAlchemy + SQLite)."""
+
 from app import crud
 from app.database import Database
 
@@ -111,3 +112,4 @@ def test_seed_demo_data_is_idempotent():
         items = crud.list_items(db)
         assert len(items) == len(crud.DEMO_ITEMS)
         assert all(len(item.weighings) == 1 for item in items)
+    database.engine.dispose()

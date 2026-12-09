@@ -9,7 +9,7 @@ from redis.exceptions import RedisError
 logger = logging.getLogger("analytics-service.clients")
 
 
-class InventoryUnavailable(Exception):
+class InventoryUnavailableError(Exception):
     pass
 
 
@@ -24,7 +24,7 @@ class InventoryClient:
             response = self._client.get("/api/items")
             response.raise_for_status()
         except httpx.HTTPError as exc:
-            raise InventoryUnavailable(str(exc)) from exc
+            raise InventoryUnavailableError(str(exc)) from exc
         return response.json()
 
     def is_healthy(self) -> bool:

@@ -28,7 +28,7 @@ class Database:
         self.session_factory = sessionmaker(bind=self.engine, autoflush=False, expire_on_commit=False)
 
     def create_all(self) -> None:
-        from app import models  # noqa: F401  (реєструє моделі в metadata)
+        from app import models  # noqa: F401, PLC0415  (реєструє моделі в metadata; імпорт тут — щоб уникнути циклу)
 
         Base.metadata.create_all(self.engine)
 

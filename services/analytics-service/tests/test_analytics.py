@@ -1,4 +1,5 @@
 """Юніт-тести бізнес-логіки аналітики."""
+
 from app.analytics import inventory_summary, shortage_report
 from tests.conftest import SAMPLE_ITEMS
 

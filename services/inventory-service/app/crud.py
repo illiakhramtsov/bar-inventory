@@ -4,11 +4,11 @@ from sqlalchemy.orm import Session
 from app import calculations, models, schemas
 
 
-class ItemNotFound(Exception):
+class ItemNotFoundError(Exception):
     pass
 
 
-class DuplicateItemName(Exception):
+class DuplicateItemNameError(Exception):
     pass
 
 
@@ -30,7 +30,7 @@ def list_items(db: Session) -> list[models.Item]:
 def get_item(db: Session, item_id: int) -> models.Item:
     item = db.get(models.Item, item_id)
     if item is None:
-        raise ItemNotFound(item_id)
+        raise ItemNotFoundError(item_id)
     return item
 
 
@@ -38,7 +38,7 @@ def _ensure_unique_name(db: Session, name: str, exclude_id: int | None = None) -
     stmt = select(models.Item).where(models.Item.name == name)
     existing = db.scalars(stmt).first()
     if existing is not None and existing.id != exclude_id:
-        raise DuplicateItemName(name)
+        raise DuplicateItemNameError(name)
 
 
 def create_item(db: Session, payload: schemas.ItemCreate) -> models.Item:
